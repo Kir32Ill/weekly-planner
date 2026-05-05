@@ -1,5 +1,16 @@
 import { useState, useEffect, useCallback } from "react";
+import { createClient } from '@supabase/supabase-js';
 
+// --- НАСТРОЙКА SUPABASE ---
+// Замени эти данные на свои из Settings -> API в панели Supabase
+const SUPABASE_URL = 'https://your-project-id.supabase.co'; 
+const SUPABASE_ANON_KEY = 'your-anon-key';
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// Уникальный ID вашей семьи (чтобы данные были общими для вас двоих)
+const FAMILY_ID = "our-unique-family-v1"; 
+
+// --- КОНСТАНТЫ ПРИЛОЖЕНИЯ (БЕЗ ИЗМЕНЕНИЙ) ---
 const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const FULL_DAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
 
@@ -197,7 +208,6 @@ const DOG_DEF = [
 ];
 
 const FIBER = "Норма клетчатки: 25-30г/день. Огурцы 200г + помидоры 200г + капуста 100г + морковь 100г + банан + яблоко + апельсин = 25-28г клетчатки.";
-const SK = "fam-plan-v8";
 
 function App() {
   const [view, setView] = useState("schedule");
@@ -217,19 +227,58 @@ function App() {
   const [openRec, setOpenRec] = useState(null);
   const [jText, setJText] = useState("");
 
+  // --- ЛОГИКА SUPABASE (ЗАГРУЗКА И СИНХРОНИЗАЦИЯ) ---
   useEffect(() => {
-    (async () => {
+    const initData = async () => {
       try {
-        const r = await window.storage.get(SK);
-        if (r && r.value) { setD(JSON.parse(r.value)); }
-      } catch (e) { /* empty */ }
+        // 1. Загружаем текущие данные из облака
+        const { data, error } = await supabase
+          .from('family_planner')
+          .select('content')
+          .eq('id', FAMILY_ID)
+          .single();
+        
+        if (data) {
+          setD(data.content);
+        } else if (error && error.code === 'PGRST116') {
+          // Если записи еще нет, создаем начальную
+          await supabase.from('family_planner').insert({ id: FAMILY_ID, content: D });
+        }
+      } catch (e) {
+        console.error("Load error:", e);
+      }
       setLoaded(true);
-    })();
+    };
+
+    initData();
+
+    // 2. ПОДПИСКА НА REALTIME ОБНОВЛЕНИЯ
+    const channel = supabase
+      .channel('family-changes')
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'family_planner', filter: `id=eq.${FAMILY_ID}` },
+        (payload) => {
+          setD(payload.new.content); // Пришли новые данные от другого пользователя
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
+  // --- СОХРАНЕНИЕ В ОБЛАКО ---
   const save = useCallback(async (nd) => {
-    setD(nd);
-    try { await window.storage.set(SK, JSON.stringify(nd)); } catch (e) { /* empty */ }
+    setD(nd); // Мгновенное обновление локально
+    try {
+      await supabase
+        .from('family_planner')
+        .upsert({ id: FAMILY_ID, content: nd });
+    } catch (e) {
+      console.error("Save error:", e);
+    }
   }, []);
 
   const tk = () => {
@@ -763,7 +812,7 @@ function App() {
       )}
 
       <div style={{ textAlign: "center", marginTop: 16, padding: 8, fontSize: 9, color: "#aaa" }}>
-        {"✨ Данные сохраняются между сессиями"}
+        {"✨ Данные синхронизированы в облаке"}
       </div>
     </div>
   );
