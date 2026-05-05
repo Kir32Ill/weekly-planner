@@ -3,8 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 
 // --- НАСТРОЙКА SUPABASE ---
 // Замени эти данные на свои из Settings -> API в панели Supabase
-const SUPABASE_URL = 'https://your-project-id.supabase.co'; 
-const SUPABASE_ANON_KEY = 'your-anon-key';
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL; 
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // Уникальный ID вашей семьи (чтобы данные были общими для вас двоих)
